@@ -9,14 +9,9 @@
 
 ## Скриншоты
 
-<!-- Раскомментируйте после добавления файлов:
-
-![Дашборд](docs/screenshots/01-dashboard.png)
-![Расписание](docs/screenshots/02-schedule.png)
-![Участники](docs/screenshots/03-participants.png)
-![Посещаемость](docs/screenshots/04-attendance.png)
-
--->
+[Расписание](docs/screenshots/02-schedule.png)
+[Участники](docs/screenshots/03-participants.png)
+[Посещаемость](docs/screenshots/04-attendance.png)
 
 ## Стек
 
