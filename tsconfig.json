@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo",
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./apps/client/src/*"],
+      "@shared/*": ["./packages/shared/*"]
+    }
+  },
+  "include": [
+    "apps/client/src/**/*",
+    "apps/server/src/**/*",
+    "packages/shared/**/*"
+  ],
+  "exclude": ["node_modules", "dist", "build", "**/*.test.ts"]
+}

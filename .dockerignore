@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.git
+.github
+coverage
+apps/*/node_modules
+apps/*/dist
+apps/*/.env

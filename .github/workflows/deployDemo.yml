@@ -1,0 +1,230 @@
+name: Deploy to VPS (GHCR)
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+  # Replace example-org with your GitHub org/user before enabling this workflow
+  IMAGE_OWNER: example-org
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Build and Push Server
+      - name: Build and push Server image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: apps/server/server.dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-server:latest
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-server:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-server:buildcache,mode=max
+
+      # Build and Push Client
+      - name: Build and push Client image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: apps/client/client.dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-client:latest
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-client:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-client:buildcache,mode=max
+
+      # Build and Push Telegram Bot
+      - name: Build and push Telegram Bot image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: apps/telegram-bot/telegram-bot.dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-telegram-bot:latest
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-telegram-bot:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-telegram-bot:buildcache,mode=max
+
+      # Build and Push MAX Bot
+      - name: Build and push MAX Bot image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: apps/max-bot/max-bot.dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/unigrid-max-bot:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Copy docker-compose.yml to VPS
+      - name: Copy docker-compose.yml to VPS
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          source: "docker-compose.yml"
+          target: "~/app/"
+
+      # SSH and Run
+      - name: Deploy on VPS
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_USERNAME: ${{ github.actor }}
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          envs: GH_TOKEN,GH_USERNAME
+          script: |
+            cd ~/app
+
+            # Login to GHCR to pull private images
+            echo $GH_TOKEN | docker login ghcr.io -u $GH_USERNAME --password-stdin
+
+            # Create .env file (using heredoc for better reliability)
+            CORS_ORIGIN_VALUE="${CORS_ORIGIN:-http://${{ secrets.HOST }}:4000}"
+            cat > .env << EOF
+            POSTGRES_USER=${{ secrets.POSTGRES_USER }}
+            POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+            POSTGRES_DB=${{ secrets.POSTGRES_DB }}
+            JWT_SECRET=${{ secrets.JWT_SECRET }}
+            CORS_ORIGIN=$CORS_ORIGIN_VALUE
+            DB_PORT=5432
+            IMAGE_REGISTRY=ghcr.io/example-org
+            TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            TELEGRAM_BOT_USERNAME=${{ secrets.TELEGRAM_BOT_USERNAME }}
+            TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+            TELEGRAM_BOT_API_SECRET=${{ secrets.TELEGRAM_BOT_API_SECRET }}
+            MAX_BOT_TOKEN=${{ secrets.MAX_BOT_TOKEN }}
+            MAX_BOT_API_SECRET=${{ secrets.MAX_BOT_API_SECRET }}
+            MAX_BOT_LINK_TEMPLATE=${{ secrets.MAX_BOT_LINK_TEMPLATE }}
+
+            TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            TELEGRAM_BOT_USERNAME=${{ secrets.TELEGRAM_BOT_USERNAME }}
+            TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+            TELEGRAM_BOT_API_SECRET=${{ secrets.TELEGRAM_BOT_API_SECRET }}
+            EOF
+
+            # Pull latest images with retry logic
+            echo "📥 Pulling latest images..."
+            PULL_SUCCESS=false
+            for i in {1..3}; do
+              if docker compose pull; then
+                PULL_SUCCESS=true
+                break
+              fi
+              echo "⚠️ Pull failed, retrying ($i/3)..."
+              sleep 5
+            done
+
+            if [ "$PULL_SUCCESS" = false ]; then
+              echo "❌ Failed to pull images after 3 attempts!"
+              exit 1
+            fi
+
+            # Cleanup old containers
+            echo "🧹 Cleaning up old containers..."
+            docker compose down --remove-orphans
+
+            # Start services
+            echo "🚀 Starting services..."
+            if ! docker compose up -d; then
+              echo "❌ Failed to start services!"
+              docker compose ps
+              exit 1
+            fi
+
+            # Wait for services to be healthy with timeout
+            echo "⏳ Waiting for services to be ready..."
+            timeout=120
+            counter=0
+            while [ $counter -lt $timeout ]; do
+              # Check if main services are running
+              if docker compose ps | grep -q "unigrid_db.*Up" && \
+                 docker compose ps | grep -q "unigrid_server.*Up" && \
+                 docker compose ps | grep -q "unigrid_client.*Up"; then
+                echo "✅ Main services are running, giving extra time for initialization..."
+                sleep 5
+                break
+              fi
+              sleep 2
+              counter=$((counter+2))
+            done
+
+            if [ $counter -ge $timeout ]; then
+              echo "⚠️ Timeout waiting for services, but continuing..."
+            fi
+
+            # Verify services are running
+            echo "🔍 Verifying services..."
+            if ! docker compose ps | grep -q "Up"; then
+              echo "❌ Some services failed to start!"
+              docker compose ps
+              docker compose logs --tail=50
+              exit 1
+            fi
+
+            # Wait for database to be healthy before migrations
+            echo "⏳ Waiting for database to be healthy..."
+            db_timeout=60
+            db_counter=0
+            while [ $db_counter -lt $db_timeout ]; do
+              if docker compose exec -T db pg_isready -U ${{ secrets.POSTGRES_USER }} -d ${{ secrets.POSTGRES_DB }} > /dev/null 2>&1; then
+                echo "✅ Database is ready!"
+                break
+              fi
+              sleep 2
+              db_counter=$((db_counter+2))
+            done
+
+            # Run Migrations with error handling
+            echo "🔄 Running Migrations..."
+            if ! docker compose exec -T server npm run db:migrate --workspace=apps/server; then
+              echo "❌ Migration failed!"
+              docker compose logs server --tail=50
+              exit 1
+            fi
+
+            # Seed not run automatically - data preserved between deployments.
+            # Manual seed in container:
+            #   docker compose exec server npm run db:seed --workspace=apps/server
+            #   docker compose exec server npm run db:seed:service --workspace=apps/server
+
+            # Final verification
+            echo "🔍 Final service status check..."
+            docker compose ps
+
+            # Cleanup
+            docker image prune -f
+            docker logout ghcr.io
+            echo "✅ Deployment Complete!"

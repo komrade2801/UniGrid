@@ -1,0 +1,131 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: unigrid_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - '127.0.0.1:${DB_PORT:-5433}:5432'
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  db_test:
+    image: postgres:15-alpine
+    container_name: unigrid_db_test
+    restart: always
+    environment:
+      POSTGRES_USER: ${TEST_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${TEST_POSTGRES_DB:-unigrid_test}
+    ports:
+      - '127.0.0.1:${TEST_DB_PORT:-5434}:5432'
+    volumes:
+      - pg_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TEST_POSTGRES_USER:-postgres} -d ${TEST_POSTGRES_DB:-unigrid_test}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    profiles:
+      - test
+
+  redis:
+    image: redis:7-alpine
+    container_name: unigrid_redis
+    restart: always
+    ports:
+      - '127.0.0.1:${REDIS_PORT:-6379}:6379'
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  server:
+    image: ${IMAGE_REGISTRY:-ghcr.io/example-org}/unigrid-server:latest
+    container_name: unigrid_server
+    restart: always
+    environment:
+      TZ: Europe/Moscow
+      APP_TIMEZONE: Europe/Moscow
+      SCHEDULER_TIMEZONE: Europe/Moscow
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      PORT: 3000
+      JWT_SECRET: ${JWT_SECRET}
+      NODE_ENV: production
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      REDIS_URL: redis://redis:6379
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET}
+      TELEGRAM_BOT_API_SECRET: ${TELEGRAM_BOT_API_SECRET}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN}
+      MAX_BOT_API_SECRET: ${MAX_BOT_API_SECRET}
+      MAX_BOT_LINK_TEMPLATE: ${MAX_BOT_LINK_TEMPLATE}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/example-org}/unigrid-server:latest
+    container_name: unigrid_worker
+    restart: always
+    environment:
+      TZ: Europe/Moscow
+      APP_TIMEZONE: Europe/Moscow
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://redis:6379
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN}
+    command: ["node", "apps/server/dist/worker.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  telegram-bot:
+    image: ${IMAGE_REGISTRY:-ghcr.io/example-org}/unigrid-telegram-bot:latest
+    container_name: unigrid_telegram_bot
+    restart: always
+    environment:
+      BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      BACKEND_URL: http://server:3000
+      BOT_API_SECRET: ${TELEGRAM_BOT_API_SECRET}
+    depends_on:
+      - server
+
+  max-bot:
+    image: ${IMAGE_REGISTRY:-ghcr.io/example-org}/unigrid-max-bot:latest
+    container_name: unigrid_max_bot
+    restart: always
+    environment:
+      BOT_TOKEN: ${MAX_BOT_TOKEN}
+      BACKEND_URL: http://server:3000
+      BOT_API_SECRET: ${MAX_BOT_API_SECRET}
+    depends_on:
+      - server
+
+  client:
+    image: ${IMAGE_REGISTRY:-ghcr.io/example-org}/unigrid-client:latest
+    container_name: unigrid_client
+    restart: always
+    ports:
+      - '0.0.0.0:4000:80'
+    depends_on:
+      - server
+
+volumes:
+  pg_data:
+  pg_test_data:
+  redis_data:

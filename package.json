@@ -1,0 +1,35 @@
+{
+  "name": "unigrid",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=apps/client",
+    "dev:server": "npm run dev --workspace=apps/server",
+    "build": "npm run build --workspaces --if-present",
+    "db:generate": "npm run db:generate --workspace=apps/server",
+    "db:migrate": "npm run db:migrate --workspace=apps/server",
+    "db:migrate:dev": "npm run db:migrate:dev --workspace=apps/server",
+    "db:seed": "npm run db:seed --workspace=apps/server",
+    "db:seed:dev": "npm run db:seed:dev --workspace=apps/server",
+    "db:studio": "npm run db:studio --workspace=apps/server",
+    "test": "npm run test --workspace=apps/server",
+    "test:ui": "npm run test:ui --workspace=apps/server",
+    "test:run": "npm run test:run --workspace=apps/server",
+    "test:coverage": "npm run test:coverage --workspace=apps/server",
+    "test:db:migrate": "npm run test:db:migrate --workspace=apps/server",
+    "test:db:setup": "npm run test:db:setup --workspace=apps/server",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:db": "docker compose up db -d",
+    "docker:db:test": "docker compose --profile test up db_test -d",
+    "docker:logs": "docker compose logs -f"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3"
+  }
+}

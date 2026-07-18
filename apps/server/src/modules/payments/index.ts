@@ -1,0 +1,8 @@
+export { paymentsRoutes } from "./routes";
+
+
+
+
+
+
+

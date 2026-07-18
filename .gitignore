@@ -1,0 +1,15 @@
+node_modules
+dist
+.DS_Store
+server/public
+vite.config.ts.*
+*.tar.gz
+.env
+.env.local
+.env.production
+logs
+*.log
+pm2-*.log
+apps/telegram-bot/.venv/
+apps/telegram-bot/bot/__pycache__
+apps/telegram-bot/.idea
